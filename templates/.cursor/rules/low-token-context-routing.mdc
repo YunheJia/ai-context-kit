@@ -1,0 +1,54 @@
+---
+description: Low-token code navigation workflow for this repository
+alwaysApply: true
+---
+
+# Low-Token Context Routing
+
+对本仓库的开发、排查、重构任务，默认先走最小上下文流程，避免全项目扫描。
+
+## 默认工作流
+
+### Step 0: 识别模块
+
+- 如果模块未知，先读 `docs/ai-context/quick-index.md`
+- 如果模块已知，直接跳到对应 `docs/ai-context/<module>/file-manifest.md`
+- 如果当前会话已经读过索引，且任务仍在同一模块，不要重复读取索引
+
+### Step 1: 读取 manifest
+
+- 读取 `docs/ai-context/<module>/file-manifest.md`
+- 首轮只锁定 `3-5` 个候选文件
+- 优先选择: 当前目标文件、直接依赖、相关测试、模块入口
+
+### Step 2: 局部读代码
+
+- 只读取目标文件的局部片段
+- 大文件只按函数名、字段名、事件名、Handy 绑定点定位
+- 禁止默认全文读取 `assets/freechat/script/controller/FreeChatCtrl.ts`
+- 禁止默认全文读取 `assets/freechat/script/commonObject/FreeChatData.ts`
+- 禁止默认全文读取 `assets/freechat/script/commonStatic/FreeChatApi.ts`
+- 不将自动生成文件和大资源目录作为首轮上下文
+
+### Step 3: 判断是否扩容
+
+只有在以下情况才允许扩大检索范围:
+
+- 涉及公共类型、枚举、事件定义
+- 涉及 API / SSE 结构
+- 涉及跨模块事件流或页面装配
+- 现有测试无法解释问题
+- 改动已经落到基础层或公共层
+
+### Step 4: 验证
+
+- 运行相关测试
+- 检查最近修改文件的 lint
+- 给出最小人工回归路径
+
+## 执行原则
+
+- 默认先查索引，再读实现
+- 默认先在单一业务模块内工作，不直接全仓搜索
+- 只有在 manifest 无法覆盖时，才做受控扩容
+- 如果新增高频模块或索引文档，后续优先复用这些文档

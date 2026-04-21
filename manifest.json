@@ -3,7 +3,7 @@
     "version": "0.1.0",
     "update": {
         "enabled": true,
-        "repo_url": "",
+        "repo_url": "git@github.com:YunheJia/ai-context-kit.git",
         "branch": "main",
         "kit_path": "ai-context-kit"
     }

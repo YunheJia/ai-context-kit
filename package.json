@@ -1,0 +1,22 @@
+{
+    "name": "ai-context-kit",
+    "version": "0.1.0",
+    "description": "Low-token AI context routing kit for Cursor projects",
+    "bin": {
+        "ai-context-kit": "./bin/ai-context-kit.js"
+    },
+    "main": "./lib/install.js",
+    "files": [
+        "bin",
+        "lib",
+        "templates",
+        "install.sh",
+        "manifest.json",
+        "README.md",
+        "USAGE.md"
+    ],
+    "engines": {
+        "node": ">=16"
+    },
+    "license": "MIT"
+}

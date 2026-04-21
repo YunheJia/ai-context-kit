@@ -11,6 +11,46 @@
 
 安装后，Cursor/Agent 会直接从目标仓库读取这些规则和文档。
 
+如果你只想看最短上手路径，可以直接看 `USAGE.md`。
+
+## 为什么要使用
+
+在大仓库里直接让 AI 全量扫代码，常见问题是：
+
+- 首轮 token 消耗高
+- 大文件噪音太多，真正有价值的片段被淹没
+- 容易把症状当根因，反复扩容和返工
+- 同类问题每次都重新探索，没有复用上一次的定位路径
+
+### 当前项目的真实现状
+
+这套工具不是凭空设计出来的，而是针对当前项目的真实痛点抽出来的。
+
+以 `freechat` 模块为例：
+
+- `assets/freechat/script/controller/FreeChatCtrl.ts` 目前已经超过 `7000` 行，实际在当前仓库里约 `7800+` 行
+- `FreeChatCtrl.ts` 承担了大量主流程编排、消息发送接收、子控制器装配、页面生命周期、SSE 相关联动
+- 绝大多数功能开发、线上 bug 排查、联动问题分析，最后都会回到 `FreeChatCtrl.ts` 或它的直接上下游
+- 除了 `FreeChatCtrl.ts`，`FreeChatData.ts`、`FreeChatResponse.ts`、`FreeChatApi.ts` 这类文件也都偏大，进一步放大了首轮上下文成本
+
+这会带来一个非常典型的问题：
+
+- AI 一旦默认全文展开 `FreeChatCtrl.ts`，很容易先吞进大量噪音
+- 但如果完全不看它，又会遗漏很多真实根因
+
+所以这个项目真正需要的，不是“永远别看大文件”，而是：
+
+1. 先通过 `quick-index` 和 `file-manifest` 把范围收窄
+2. 首轮只切 `FreeChatCtrl.ts` 相关的局部片段
+3. 只有在确认问题确实跨层、跨协议、跨状态流时，再继续扩容
+
+这也是 `ai-context-kit` 存在的直接原因之一：  
+**像 `FreeChatCtrl.ts` 这种超大主控文件，既绕不开，又不能一上来全文读。**
+
+一句话说：
+
+**不是少看代码，而是先看最值钱的代码。**
+
 ## 目录结构
 
 ```text
@@ -32,120 +72,137 @@ ai-context-kit/
             # 后续可继续增加更多模块文档
 ```
 
-## 怎么给别人用
+## 常用命令
 
-### 方式 1：把这个目录放进目标仓库
-
-如果这个目录就在目标仓库里，进入仓库根目录后执行：
+如果你已经把 `ai-context-kit` 下载到本地，推荐在目标项目根目录执行：
 
 ```bash
-bash ai-context-kit/install.sh .
+npm exec --prefix ./ai-context-kit ai-context-kit -- install .
+npm exec --prefix ./ai-context-kit ai-context-kit -- install --token-optimize .
+npm exec --prefix ./ai-context-kit ai-context-kit -- install --no-token-optimize .
+npm exec --prefix ./ai-context-kit ai-context-kit -- disable .
+npm exec --prefix ./ai-context-kit ai-context-kit -- enable .
+npm exec --prefix ./ai-context-kit ai-context-kit -- uninstall .
+npm exec --prefix ./ai-context-kit ai-context-kit -- status .
 ```
 
-如果你想跳过自动更新检查，执行：
+命令含义：
 
-```bash
-bash ai-context-kit/install.sh --skip-update .
-```
+- `install`：安装规则和索引，并写入受管文件状态
+- `install --token-optimize`：安装后强制启用低 token 策略
+- `install --no-token-optimize`：安装但默认不启用低 token 策略
+- `disable`：临时停用已安装的规则和索引，但保留状态和备份
+- `enable`：重新启用之前停用的规则和索引
+- `uninstall`：卸载并尽量恢复安装前备份
+- `status`：查看当前项目是否已安装、是否启用、受管文件数量
 
-### 方式 2：把这个目录单独上传到远端
+## 为什么它能省 token
 
-如果你把 `ai-context-kit/` 单独传到一个远端位置，别人拉下来后执行：
+因为它本质上是在压缩“首轮上下文成本”：
 
-```bash
-bash /path/to/ai-context-kit/install.sh /path/to/target-repo
-```
+- 不再默认全文展开超大文件
+- 不再默认全仓搜索
+- 优先读取索引、manifest 和局部片段
+- 只有在局部无法解释问题时才扩容
 
-## 安装后会发生什么
+### 典型收益不是来自“模型更强”
 
-脚本会把模板复制到目标仓库：
+而是来自：
 
-- `.cursor/rules/low-token-context-routing.mdc`
-- `.cursor/rules/context-expansion-guardrails.mdc`
-- `templates/docs/ai-context/` 下的全部文件，会递归同步到目标仓库的 `docs/ai-context/`
+- 首轮读得更少
+- 首轮读得更准
+- 少走错方向
+- 少做无效扩容
 
-例如当前会同步：
+## token 节省参考值
 
-- `docs/ai-context/README.md`
-- `docs/ai-context/quick-index.md`
-- `docs/ai-context/freechat/file-manifest.md`
+以下是基于当前 `freechat` 模块体量的粗估参考值，不是精确账单值，但足以帮助团队判断收益区间。
 
-如果目标文件已经存在，会先备份到同目录下的 `.bak.<timestamp>` 文件。
+### 主流程 / 初始化 / 状态流问题
 
-这意味着后续如果你在 `templates/docs/ai-context/` 下新增更多模块文档，安装脚本不需要再修改，也会一起同步。
+- 无策略直接展开主链路核心文件：约 `9.7 万 - 18.1 万 token`
+- 当前策略首轮只读索引 + manifest + 局部片段：约 `0.3 万 - 0.9 万 token`
+- 首轮节省：约 `90% - 97%`
 
-## 自动更新
+### 语音 / TTS / SSE 联动问题
 
-`install.sh` 默认会在每次运行时检查远端版本。
+- 无策略直接展开 `VoiceMgr + item.ocVoice + item.ocOld + SSE + Api`：约 `2.3 万 - 4.3 万 token`
+- 当前策略先按 manifest 读取局部片段：约 `0.2 万 - 0.6 万 token`
+- 首轮节省：约 `70% - 90%`
 
-如果 `manifest.json` 里配置了可用的 Git 更新源，脚本会：
+### 已知文件、已知方法的小问题
 
-1. 读取 `manifest.json`
-2. 使用 `git ls-remote` 检查远端分支最新 commit
-3. 如果发现新版本，先拉取远端最新 `ai-context-kit`
-4. 直接使用远端最新版的 `install.sh` 执行安装
-5. 安装成功后，把最新 hash 记录到 `.update-meta`
+- 直接读目标片段：通常约 `300 - 1200 token`
+- 如果额外补读 `quick-index + manifest`：固定成本会增加 `1000 - 2500 token`
 
-如果你临时不想联网检查，可以使用：
+结论：
 
-```bash
-bash ai-context-kit/install.sh --skip-update /path/to/target-repo
-```
+- **中大型问题**：通常节省 `70% - 95%`
+- **主链路重问题**：常见节省 `90%+`
+- **小问题**：收益可能不大，最优方式往往是直接看目标片段
 
-### 更新源配置
+### 准确率
 
-在 `ai-context-kit/manifest.json` 里配置：
+| 指标 | 无策略 | 当前策略 | 当前策略 + 方法级索引 |
+| --- | --- | --- | --- |
+| 首次命中率 | `35% - 60%` | `60% - 80%` | `70% - 90%` |
+| 首轮结论正确率 | `45% - 70%` | `70% - 85%` | `75% - 90%` |
 
-```json
-{
-  "name": "ai-context-kit",
-  "version": "0.1.0",
-  "update": {
-    "enabled": true,
-    "repo_url": "git@your-host:team/ai-context-kit.git",
-    "branch": "main",
-    "kit_path": "ai-context-kit"
-  }
-}
-```
+### 如何理解这些数字
 
-字段说明：
+- 中大型问题，收益通常非常明显
+- 小问题本来上下文需求就少，所以收益相对有限
+- 如果 manifest 过期、索引不准、扩容太晚，这些收益会下降
 
-- `enabled`: 是否启用自动更新检测
-- `repo_url`: Git 仓库地址；为空时会跳过更新检测
-- `branch`: 检查哪个分支
-- `kit_path`: `ai-context-kit` 在远端仓库中的相对路径
+## 常见问题
 
-如果你现在还没有远端仓库，可以先把 `repo_url` 留空，安装脚本会跳过更新检查，继续使用本地模板安装。
+### Q1：只把这个目录传给别人，别人就能直接用吗？
 
-## 重要说明
+不能。  
+还需要在目标仓库执行一次安装，把模板真正落到目标仓库里。
 
-只把这个文件夹上传到远端，还不等于“别人自动就能用”。
+### Q2：它会不会强行一直少看代码，导致误判？
 
-原因是 Cursor 真正会读取的是**目标仓库内部**的：
+不会。  
+这套策略不是“永远少看”，而是“默认先最小化，必要时立即扩容”。规则里已经定义了必须扩容的信号。
 
-- `.cursor/rules/`
-- `docs/ai-context/`
+### Q3：它适合所有问题吗？
 
-所以需要多一步“安装”或“复制”动作，把模板落到目标仓库里。
+不完全是。  
+它更适合中大型问题、跨层问题、大文件问题。对已经知道文件和方法的小问题，直接看目标片段通常更高效。
 
-换句话说：
+### Q4：后续新增更多模块文档，需要改安装脚本吗？
 
-- 只上传目录：别人还不能直接用
-- 上传目录 + 在目标仓库执行 `install.sh`：别人就能用了
+不需要。  
+现在安装逻辑已经会递归同步 `templates/docs/ai-context/**`。
 
-## 适用范围
+### Q5：不想临时 clone，能直接下载 ZIP 吗？
 
-当前模板是围绕这个仓库里的 `freechat` 模块整理的，适合：
+可以。  
+下载 ZIP 后，把目录解压出来，再运行 CLI 或 `install.sh` 即可。
 
-- 当前仓库内部复用
-- 同类结构仓库做二次改造
+### Q6：原来的 `install.sh` 还能用吗？
 
-如果目标仓库不是这个项目，建议安装后至少调整：
+可以。  
+`install.sh` 现在保留为兼容包装层，内部会转发到 Node CLI。
 
-- `docs/ai-context/quick-index.md`
-- 各模块 `file-manifest.md`
-- 规则中提到的大文件约束路径
+## 建议的团队使用方式
+
+推荐这样在团队里落地：
+
+1. 先在一个高频模块试点，比如 `freechat`
+2. 连续记录 `10-20` 个真实排查会话
+3. 统计：
+   - 是否用了 `quick-index`
+   - 是否用了 `file-manifest`
+   - 首轮候选文件数
+   - 是否发生扩容
+   - 是否返工
+   - 根因是否在首轮候选范围内
+   - 定位耗时
+4. 再把参考值替换成团队自己的真实数据
+
+这样后续对外推广时，说服力会更强。
 
 ## 后续可扩展
 
